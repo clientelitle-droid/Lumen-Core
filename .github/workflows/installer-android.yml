@@ -1,0 +1,40 @@
+name: Build Lumen Installer
+on:
+  push:
+    branches: [main]
+    paths: ["installer/**", "*.gradle.kts", "gradle.properties", ".github/workflows/installer-android.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["installer/**", "*.gradle.kts", "gradle.properties", ".github/workflows/installer-android.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-installer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        name: Checkout
+      - uses: actions/setup-java@v4
+        name: Set up Java 17
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        name: Set up Android SDK
+      - name: Install Android 35 SDK
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          yes | sdkmanager --licenses
+      - uses: gradle/actions/setup-gradle@v4
+        name: Set up Gradle
+        with:
+          gradle-version: "8.9"
+      - name: Build debug APK
+        run: gradle --no-daemon :installer:assembleDebug
+      - uses: actions/upload-artifact@v4
+        name: Upload APK
+        with:
+          name: Lumen-Installer-debug
+          path: installer/build/outputs/apk/debug/installer-debug.apk
+          if-no-files-found: error
