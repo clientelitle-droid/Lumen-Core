@@ -1,0 +1,49 @@
+name: Documentation and specification checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docs-check:
+    name: Check repository foundation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Verify required files
+        run: |
+          set -euo pipefail
+          test -s README.md
+          test -s LICENSE
+          test -s docs/architecture.md
+          test -s docs/lcp-format-1.0.md
+          test -s docs/roadmap.md
+          echo "Required Lumen Core foundation files are present."
+      - name: Validate example manifest JSON
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          text = Path("docs/lcp-format-1.0.md").read_text(encoding="utf-8")
+          start = text.index("```json") + len("```json")
+          end = text.index("```", start)
+          manifest = json.loads(text[start:end].strip())
+          required = {
+              "format", "format_version", "package_id", "name", "version",
+              "type", "min_platform", "architectures", "dependencies",
+              "permissions", "publisher", "signature_required"
+          }
+          missing = required - manifest.keys()
+          assert not missing, f"Missing manifest fields: {sorted(missing)}"
+          assert manifest["format"] == "LCP"
+          assert manifest["format_version"] == "1.0"
+          assert manifest["signature_required"] is True
+          print("LCP example manifest is valid.")
+          PY
