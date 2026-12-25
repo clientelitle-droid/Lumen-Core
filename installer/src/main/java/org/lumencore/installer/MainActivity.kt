@@ -47,7 +47,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(4), 0, dp(18))
         })
         content.addView(TextView(this).apply {
-            text = "Versión 0.1.0 — Solo lectura\nEsta versión no modifica particiones, no necesita root y no instala sistemas operativos."
+            text = "Versión 0.3.0 — Solo lectura\nEsta versión no modifica particiones, no necesita root y no instala sistemas operativos."
             textSize = 14f
             setTextColor(0xFF24523C.toInt())
             setBackgroundColor(0xFFE2F2E9.toInt())
