@@ -1,108 +1,148 @@
-# Lumen Core architecture
+# Lumen OS architecture
 
-**Status:** design baseline, subject to implementation review.
+**Status:** agreed design direction; implementation and hardware feasibility remain unproven.
 
-## 1. Platform foundation
+## 1. Architectural direction
 
-Lumen Core targets AOSP Android 15 initially. It retains the established Android foundation:
+Lumen is intended to become an independent operating system built around a **Lumen microkernel**, not merely a branded Android/AOSP layer. The microkernel is a long-term engineering target. This repository currently contains an Android Installer prototype and specifications only; it does not contain a bootable kernel or operating system.
 
-- Linux kernel and device-specific vendor components.
-- Hardware Abstraction Layers (HAL).
-- Binder and AIDL for inter-process communication.
-- Android Framework and ART runtime.
-- Package Manager and application sandbox.
-- SELinux in enforcing mode and platform security controls.
+The initial Android 15/AOSP decision is retained as historical context and as a possible source of application/API compatibility knowledge, not as a requirement that the Lumen kernel be Linux or that Google services be present. Android application compatibility is optional and must be isolated from the core OS.
 
-Lumen is a modular platform layer, not a replacement kernel. A later Android release or another kernel is a separate engineering decision.
+The first official device target is Samsung Galaxy J1 Ace SM-J110M. Its reported stock baseline is Android 5.1.1/API 22, 1 GB RAM, 4.3-inch 480 × 800 AMOLED display, and 32 GB microSD. These are starting observations, not a verified board-support package. The exact SoC, CPU architecture, board identifiers, boot chain, partition map, firmware, kernel sources, and driver availability must be established from device diagnostics and primary technical evidence.
 
-## 2. Design principles
+## 2. Microkernel principles
 
-1. Local-first identity; no mandatory cloud registration.
-2. No integrated advertising or cross-app tracking.
-3. Least privilege and process isolation.
-4. Essential services remain small; optional features can be disabled.
-5. Low memory, CPU, storage, and battery overhead.
-6. Phone and TV are separate interaction/device profiles over shared contracts.
-7. AOSP and third-party license obligations remain visible.
+The trusted kernel should remain deliberately small. Candidate responsibilities:
 
-## 3. Service topology
+- Thread scheduling and context switching.
+- Virtual address spaces and memory protection.
+- Capability-based access control.
+- Inter-process communication (IPC).
+- Interrupt and exception dispatch.
+- Minimal boot and hardware primitives.
 
-| Component | Responsibility | Initial status |
+The following should run as isolated user-space servers or drivers wherever practical:
+
+- Filesystems and storage services.
+- SD/MMC, USB, display, touch, audio, camera, and radio drivers.
+- Networking and protocol stacks.
+- Device discovery and power management.
+- Local identity, package management, updates, notifications, and user interface.
+
+No specific microkernel implementation, CPU ABI, or driver framework is declared production-ready yet. Those choices require a documented comparison, threat model, and hardware feasibility study before the kernel ABI is frozen.
+
+## 3. Portable system layers
+
+| Layer | Responsibility | Portability rule |
 |---|---|---|
-| Lumen Core Daemon | Lifecycle coordination and health/state reporting for Lumen services | Proposed |
-| Lumen Identity | Local user/profile identity and credential lifecycle | Proposed |
-| Lumen Security | Trust policy, package verification, audit events, permission mediation | Proposed |
-| Lumen Update Manager | Signed metadata, update checks, compatibility and install orchestration | Proposed |
-| Lumen Push | Optional shared notification transport | Optional |
-| Lumen Location | Optional location-provider abstraction | Optional |
-| Lumen Compatibility | Isolated adapters for selected external APIs | Optional |
-| Lumen Store | Catalog, provenance, signatures, permissions, user-authorized installation | Proposed |
-| Lumen Installer | Guided/advanced diagnostics and package inspection | First app prototype |
+| Lumen Microkernel | Scheduling, memory isolation, capabilities, IPC, interrupts | Hardware-dependent kernel port; stable documented user ABI |
+| Lumen Core | Service lifecycle, identity, security policy, package/update contracts | Device-independent wherever possible |
+| Lumen Runtime | Application/runtime APIs and optional compatibility environments | Optional; must not be required for boot |
+| Device Support / BSP | Drivers, firmware references, boot integration, hardware configuration | Explicit per-model and per-board packages |
+| Lumen Shell | Phone, tablet, and TV interaction surfaces | UI profile over shared system services |
+| Lumen Installer | Read-only device detection, SD inspection, package verification, diagnostics | Android 5.1/API 22-compatible diagnostic app first |
 
-Do not combine every privileged operation into one process. Each service must have a documented IPC contract, dedicated identity where practical, minimal permissions, and SELinux policy appropriate to its role.
+A new device should reuse the portable Core and compatible service contracts, while receiving a separate reviewed BSP/device profile. A device profile is not proof that a device can boot Lumen.
 
-## 4. Compatibility strategy
+## 4. Independence from Google
 
-Compatibility is adapter-based, independently enabled, and clearly disclosed. Candidate adapter domains include location, messaging/push, account hand-off, maps intents, and application service interfaces.
+The operating system must not require Google accounts, Google Play Services, Firebase, Google push, or proprietary Google APIs for boot, local accounts, core settings, package installation, or updates.
 
-Lumen does not promise universal Google Play Services compatibility. Apps depending on proprietary GMS, Firebase behavior, Play Integrity, paid-app licensing, or other proprietary endpoints may fail without a legally and technically compatible implementation. Lumen must not falsify integrity results or bypass licensing and access controls.
+Lumen will provide its own local identity, package trust, update metadata, notification transport, and service APIs. Optional third-party compatibility adapters may be considered individually, but must be removable, disclosed, and unable to become mandatory dependencies of the core.
 
-## 5. Security baseline
+No promise of universal Android/GMS application compatibility is made. Apps that require proprietary Google services, Play Integrity, Firebase behavior, or proprietary licensing endpoints may not work. Lumen must not falsify integrity results or bypass licensing/access controls.
 
-- SELinux stays enforcing in production builds.
-- Preserve Android app sandbox and Binder permission boundaries.
-- Verify package signatures and content hashes before installation.
-- Separate development, release, root-of-trust, and device-local keys.
-- Never place private signing keys, passwords, tokens, or certificates in source control or APK assets.
-- Reject malformed archives, path traversal, duplicate ambiguous paths, untrusted symlinks, and unlisted payload files.
-- Advanced testing mode may inspect or install a non-privileged test app from an unknown publisher only after explicit warning and authorization. Invalid signatures, modified content, malformed packages, and malicious structures are always rejected.
-- No automatic privileged installation from unknown publishers.
+## 5. Resource goals
 
-## 6. Updates
+The first hardware target has only 1 GB RAM, so resource use is a design constraint rather than a later optimization:
 
-The default behavior is automatic update checking, configurable by the user. Prefer Wi-Fi and check battery/storage before large downloads or installation. Verify metadata signatures, package signatures, hashes, version constraints, and device compatibility.
+- Keep the kernel resident footprint and privileged code small.
+- Avoid permanent background daemons unless essential.
+- Start optional services on demand and stop them when idle.
+- Prefer event-driven IPC over polling.
+- Keep the base image modular and omit unused drivers and apps.
+- Avoid bundled ads, telemetry, and cross-app tracking.
+- Measure boot time, idle RAM, storage footprint, wakeups, CPU use, and battery impact on real hardware.
 
-Installation must use the device-supported mechanism. Rollback and seamless updates are available only when the target device and partition scheme support them; they are not universal assumptions. The user can defer disruptive restarts.
+No numerical performance target should be advertised until a reproducible baseline is measured on the J1 Ace.
 
-## 7. Installer and storage
+## 6. Security model
 
-The first Installer prototype is read-only. It may inspect device properties exposed to an ordinary app, select storage through Android's Storage Access Framework, parse LCP manifests, validate hashes/signatures, and export diagnostics. It must not write partitions or claim to flash an OS.
+- Use least privilege and capability-based access for kernel objects and services.
+- Isolate drivers and high-risk parsers from the kernel where practical.
+- Authenticate boot stages and system updates where the hardware root of trust permits.
+- Verify package signatures, metadata, and content hashes before installation.
+- Separate development, release, recovery, and device-local keys.
+- Never commit private signing keys, credentials, or proprietary firmware.
+- Reject malformed archives, path traversal, duplicate ambiguous paths, untrusted links, and unlisted payload files.
+- Advanced test mode may inspect unknown publishers, but must not bypass invalid signatures, modified content, or structural validation.
+- Keep a documented recovery path before any write-capable installer is implemented.
 
-SD card is preferred for images, packages, backups, profiles, logs, and downloads. Internal storage is the fallback. Core boot and essential services must never depend on an SD card being present.
+Security properties that depend on unavailable bootloader or hardware features must be marked unsupported rather than simulated.
 
-Suggested directory layout (created only after the user grants access):
+## 7. Lumen Installer and microSD
+
+The first Installer is a read-only Android application. Its initial compatibility requirement is API 22 (Android 5.1.1), so it can run on the first target device. It may:
+
+- Read model, product, board, hardware, Android version, API level, ABI, and other properties exposed to an ordinary app.
+- Let the user select a microSD directory through the Storage Access Framework.
+- Inspect LCP manifests and archive structure without executing package content.
+- Verify inventory SHA-256 hashes.
+- Verify publisher signatures once canonicalization, algorithms, and trust/revocation rules are finalized.
+- Compare the device report with a signed/reviewed device profile.
+- Export a diagnostic report.
+
+The Installer must not write partitions, unlock bootloaders, root the phone, replace recovery, or claim to install Lumen OS. A normal Android APK cannot perform these operations safely or generically.
+
+The microSD is the preferred transport for packages, images, device profiles, firmware references, recovery resources, backups, and diagnostic logs. The running OS and essential boot path must never depend on the card being present. Internal storage is a fallback for devices without usable removable storage.
+
+Suggested user-selected directory layout:
 
 ```
-LumenCore/
-  installers/
+Lumen/
   packages/
+  profiles/
   images/
+  firmware/
   recovery/
   backups/
-  profiles/
   logs/
-  downloads/
+  reports/
 ```
 
-## 8. Device profiles
+## 8. Device profiles and portability
 
-Every target needs a reviewed profile containing at least:
+Every supported device needs a reviewed profile containing:
 
-- Exact manufacturer and model identifier.
-- SoC, ABI, board/platform identifiers.
-- Android base version and vendor build.
-- Bootloader state and supported flashing/update paths.
-- Partition map and image format requirements.
-- Required vendor firmware/blobs and their licenses.
-- Display/input profile (touch, remote, keyboard, TV orientation).
-- Known risks, recovery procedure, and test evidence.
+- Exact manufacturer, model, product, board, and device identifiers.
+- SoC, CPU architecture/ABI, memory, and storage.
+- Display, touch, audio, camera, radio, and power components.
+- Boot ROM/bootloader behavior and supported boot paths.
+- Partition map, image formats, and verified image sizes.
+- Kernel/driver source availability and firmware/blob provenance.
+- Required licenses and redistribution constraints.
+- Recovery procedure, known risks, and test evidence.
 
-Android version or marketing name alone is insufficient to declare compatibility. TV boxes require the same diligence as phones; many use vendor-specific boot chains and partitions.
+The Installer's observed device properties should be treated as evidence, not as a complete hardware inventory. Unknown fields remain explicitly unknown until measured or verified. Never select an image based only on a marketing name or Android version.
 
-## 9. Build strategy
+The J1 Ace is the first official feasibility target. The Moto G15 is a secondary APK/testing device. Future phones and TV boxes must receive their own profiles and boot-chain research.
 
-Develop small Kotlin/Android modules and specification tests first. Full AOSP builds require substantial CPU, RAM, disk, and long build times; a free hosted CI runner may not be sufficient. GitHub Actions can initially run documentation, schema, unit, and small APK checks. A successful APK build is not an OS image build.
+## 9. LCP package model
 
-## 10. Licensing and provenance
+LCP is a proposed ZIP-based package format. Its current 1.0 specification is a draft. It may eventually describe application, service, update, device-profile/BSP, recovery, and OS payloads.
 
-Lumen-authored code is intended to use Apache-2.0. Maintain a third-party inventory with component, version, source, license, modifications, and redistribution obligations. AOSP components, vendor blobs, firmware, codecs, and bundled apps may have distinct licenses. Never label proprietary vendor components as open source.
+A generic Installer must never flash an OS payload. OS and BSP packages may only be applied by a verified device-specific boot/recovery updater with explicit compatibility, signature, anti-rollback, and recovery checks. Hashes prove content integrity only; signatures establish publisher-key authenticity, not software safety.
+
+Canonical metadata, signature algorithm, key rotation/revocation, and anti-rollback policy must be frozen before production use.
+
+## 10. Development and build strategy
+
+- GitHub is the primary source-control and build workflow.
+- Keep the Installer build separate from kernel/OS image builds.
+- GitHub Actions can test documentation, schemas, unit tests, and small APKs.
+- A successful APK build is not proof of microkernel compilation, bootability, or hardware compatibility.
+- Full OS/kernel builds may require dedicated build infrastructure and real-device testing.
+
+## 11. Licensing and provenance
+
+Lumen-authored code is intended to use Apache-2.0. Maintain a third-party inventory for every imported component, source, version, license, modification, and redistribution obligation. Vendor firmware and binary drivers may be proprietary; never describe them as open source or redistribute them without permission.
