@@ -14,9 +14,11 @@ import android.widget.TextView
 import android.widget.Toast
 import java.text.DateFormat
 import java.util.Date
+import org.lumencore.installer.lcp.LcpArchiveInspector
 
 class MainActivity : Activity() {
     private lateinit var reportView: TextView
+    private lateinit var lcpResultView: TextView
     private var selectedTree: Uri? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -64,6 +66,24 @@ class MainActivity : Activity() {
             setPadding(dp(14), dp(14), dp(14), dp(14))
         }
         content.addView(reportView, matchWidth())
+        content.addView(TextView(this).apply {
+            text = "INSPECCIÓN DE PAQUETES LCP"
+            textSize = 13f
+            setTextColor(0xFF52647A.toInt())
+            setPadding(0, dp(22), 0, dp(8))
+        })
+        lcpResultView = TextView(this).apply {
+            text = "Aún no se ha inspeccionado ningún paquete."
+            textSize = 14f
+            setTextColor(0xFF1F2D40.toInt())
+            setBackgroundColor(0xFFFFFFFF.toInt())
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+        }
+        content.addView(lcpResultView, matchWidth())
+        content.addView(Button(this).apply {
+            text = "Seleccionar paquete .lcp"
+            setOnClickListener { openLcpPicker() }
+        }, buttonParams())
         content.addView(Button(this).apply {
             text = "Seleccionar tarjeta SD o carpeta"
             setOnClickListener { openStoragePicker() }
@@ -111,6 +131,40 @@ class MainActivity : Activity() {
             refreshReport()
         } else if (requestCode == REQUEST_EXPORT && resultCode == RESULT_OK) {
             data?.data?.let { saveReport(it) }
+        } else if (requestCode == REQUEST_LCP && resultCode == RESULT_OK) {
+            data?.data?.let { inspectLcp(it) }
+        }
+    }
+
+    private fun openLcpPicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivityForResult(intent, REQUEST_LCP)
+    }
+
+    private fun inspectLcp(uri: Uri) {
+        try {
+            val stream = contentResolver.openInputStream(uri)
+                ?: throw IllegalStateException("No se pudo abrir el paquete")
+            val result = LcpArchiveInspector.inspect(stream)
+            val manifest = result.manifest?.let {
+                "Paquete: ${it.name}\nID: ${it.packageId}\nVersión: ${it.version}\nTipo: ${it.type}\nABI: ${it.architectures.joinToString()}"
+            } ?: "Manifiesto: no válido"
+            val errors = if (result.errors.isEmpty()) "Sin errores estructurales"
+                else result.errors.joinToString(separator = "\n") { "• $it" }
+            lcpResultView.text = listOf(
+                if (result.isStructurallyValid) "ESTRUCTURA: CORRECTA" else "ESTRUCTURA: RECHAZADA",
+                manifest,
+                "Archivos payload: ${result.payloadFiles}\nTamaño total: ${result.totalPayloadBytes} bytes",
+                "Archivo de firma presente: ${if (result.signatureFilePresent) "Sí" else "No"}",
+                "Validaciones:\n$errors",
+                result.notices.joinToString(separator = "\n")
+            ).joinToString(separator = "\n\n")
+        } catch (error: Exception) {
+            lcpResultView.text = "No se pudo inspeccionar el paquete: ${error.message ?: "error desconocido"}"
         }
     }
 
@@ -166,5 +220,6 @@ class MainActivity : Activity() {
     companion object {
         private const val REQUEST_STORAGE = 1001
         private const val REQUEST_EXPORT = 1002
+        private const val REQUEST_LCP = 1003
     }
 }
