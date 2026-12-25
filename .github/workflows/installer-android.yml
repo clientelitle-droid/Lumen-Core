@@ -31,6 +31,8 @@ jobs:
         name: Set up Gradle
         with:
           gradle-version: "8.9"
+      - name: Run LCP validator unit tests
+        run: gradle --no-daemon :installer:testDebugUnitTest
       - name: Build debug APK
         run: gradle --no-daemon :installer:assembleDebug
       - uses: actions/upload-artifact@v4
