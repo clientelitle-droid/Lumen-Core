@@ -76,6 +76,22 @@ This example is illustrative and is not a trusted publisher identity.
 
 `inventory.json` lists every payload path, byte length, and SHA-256 digest. The inventory itself is covered by the publisher signature. Hashes detect content changes; they do not authenticate the publisher. A valid signature authenticates the signing key and signed metadata; it does not prove that software is safe.
 
+The current prototype expects this draft inventory shape:
+
+```json
+{
+  "files": [
+    {
+      "path": "payload/app.apk",
+      "size": 123456,
+      "sha256": "64-character lowercase hexadecimal SHA-256 digest"
+    }
+  ]
+}
+```
+
+Every regular file below `payload/` must appear exactly once in `files`; paths, byte lengths, and digests must match. The schema remains provisional until canonicalization and signature coverage are frozen.
+
 Use a deterministic canonical representation for signed metadata. The implementation must specify canonical JSON and signature algorithm details before production. Do not accept ambiguous JSON duplicate keys.
 
 ## 5. Trust policy
